@@ -213,7 +213,7 @@ namespace DataPuller.Core
             MapData.Instance.Duration = Convert.ToInt32(Math.Round(audioTimeSyncController.songLength));
             PlayerLevelStatsData playerLevelStats = playerData.GetOrCreatePlayerLevelStatsData(beatmapKey);
             MapData.Instance.PreviousRecord = playerLevelStats.highScore;
-            var mapTypeName = beatmapKey.beatmapCharacteristic.serializedName;
+            var mapTypeName = beatmapKey.characteristic.SerializedName();
             MapData.Instance.MapType = mapTypeName;
             MapData.Instance.Environment = gameplayCoreSceneSetupData.targetEnvironmentInfo.serializedName;
             MapData.Instance.Difficulty = beatmapKey.difficulty.ToString("g");
