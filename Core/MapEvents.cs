@@ -239,9 +239,11 @@ namespace DataPuller.Core
                         MapCharacteristic mapType;
                         switch (mapTypeName)
                         {
+                            case "360Degree":
                             case "Degree360":
                                 mapType = MapCharacteristic.ThreeSixtyDegree;
                                 break;
+                            case "90Degree":
                             case "Degree90":
                                 mapType = MapCharacteristic.NinetyDegree;
                                 break;
