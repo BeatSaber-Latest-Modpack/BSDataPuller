@@ -43,7 +43,7 @@ namespace DataPuller.Core
         [InjectOptional] private MultiplayerController? multiplayerController;
         [InjectOptional] private ScoreUIController? scoreUIController;
         [InjectOptional] private PauseController? pauseController;
-        [InjectOptional] private StandardLevelGameplayManager? standardLevelGameplayManager;
+        [InjectOptional] private ILevelEndActions? levelEndActions; //Bound in solo/party and campaign levels.
 #pragma warning restore IDE0044 // Add readonly modifier
 #pragma warning restore CS0649 // Field 'field' is never assigned to, and will always have its default value 'value'
 
@@ -79,7 +79,7 @@ namespace DataPuller.Core
 
                     relativeScoreAndImmediateRankCounter.relativeScoreOrImmediateRankDidChangeEvent += RelativeScoreOrImmediateRankDidChangeEvent;
                 }
-                else if (scoreController is not null && pauseController is not null && standardLevelGameplayManager is not null) //Singleplayer or New Replay.
+                else if (scoreController is not null && pauseController is not null && levelEndActions is not null) //Singleplayer, campaign or new replay.
                 {
                     Plugin.Logger.Debug("In singleplayer.");
 
@@ -92,8 +92,8 @@ namespace DataPuller.Core
                     pauseController.didResumeEvent += LevelUnpausedEvent;
                     pauseController.didReturnToMenuEvent += LevelQuitEvent;
 
-                    standardLevelGameplayManager.levelFailedEvent += LevelFailedEvent;
-                    standardLevelGameplayManager.levelFinishedEvent += LevelFinishedEvent;
+                    levelEndActions.levelFailedEvent += LevelFailedEvent;
+                    levelEndActions.levelFinishedEvent += LevelFinishedEvent;
                 }
                 else
                 {
@@ -162,7 +162,7 @@ namespace DataPuller.Core
             {
                 relativeScoreAndImmediateRankCounter.relativeScoreOrImmediateRankDidChangeEvent -= RelativeScoreOrImmediateRankDidChangeEvent;
             }
-            else if (scoreController is not null && pauseController is not null && standardLevelGameplayManager is not null) //Singleplayer/New replay.
+            else if (scoreController is not null && pauseController is not null && levelEndActions is not null) //Singleplayer/Campaign/New replay.
             {
                 scoreController.scoreDidChangeEvent -= ScoreDidChangeEvent; //In replay mode this does not fire so 'RelativeScoreOrImmediateRankDidChangeEvent' will read from the UI
 
@@ -170,8 +170,8 @@ namespace DataPuller.Core
                 pauseController.didResumeEvent -= LevelUnpausedEvent;
                 pauseController.didReturnToMenuEvent -= LevelQuitEvent;
 
-                standardLevelGameplayManager.levelFailedEvent -= LevelFailedEvent;
-                standardLevelGameplayManager.levelFinishedEvent -= LevelFinishedEvent;
+                levelEndActions.levelFailedEvent -= LevelFailedEvent;
+                levelEndActions.levelFinishedEvent -= LevelFinishedEvent;
             }
             #endregion
 
