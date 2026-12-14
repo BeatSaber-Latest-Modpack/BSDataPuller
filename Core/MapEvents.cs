@@ -28,6 +28,8 @@ namespace DataPuller.Core
         private readonly Timer timer = new() { Interval = 250 };
         private string? previousHash = null;
         private string? previousBSRKey = null;
+        private bool isLegacyReplay = false;
+        private TextMeshProUGUI? legacyReplayScoreText = null;
 
         //Required objects - Made [InjectOptional] and checked at Initialize()
 #pragma warning disable IDE0044 // Add readonly modifier
@@ -41,9 +43,9 @@ namespace DataPuller.Core
         //Optional objects for different gamemodes - checked by each gamemode.
         [InjectOptional] private ScoreController? scoreController;
         [InjectOptional] private MultiplayerController? multiplayerController;
-        [InjectOptional] private ScoreUIController? scoreUIController;
         [InjectOptional] private PauseController? pauseController;
         [InjectOptional] private ILevelEndActions? levelEndActions; //Bound in solo/party and campaign levels.
+        [Inject] private DiContainer container;
 #pragma warning restore IDE0044 // Add readonly modifier
 #pragma warning restore CS0649 // Field 'field' is never assigned to, and will always have its default value 'value'
 
@@ -71,22 +73,22 @@ namespace DataPuller.Core
                     MultiplayerSources.RestoreSessionFields();
                     LiveData.Instance.Send();
                 }
-                else if (IsLegacyReplay() && relativeScoreAndImmediateRankCounter is not null && scoreUIController is not null) //Legacy Replay
+                else if (scoreController is not null && pauseController is not null && levelEndActions is not null) //Singleplayer, campaign or replay.
                 {
-                    Plugin.Logger.Debug("In legacy replay.");
+                    isLegacyReplay = IsLegacyReplay();
+                    Plugin.Logger.Debug(isLegacyReplay ? "In legacy replay." : "In singleplayer.");
 
                     LevelLoaded();
 
-                    relativeScoreAndImmediateRankCounter.relativeScoreOrImmediateRankDidChangeEvent += RelativeScoreOrImmediateRankDidChangeEvent;
-                }
-                else if (scoreController is not null && pauseController is not null && levelEndActions is not null) //Singleplayer, campaign or new replay.
-                {
-                    Plugin.Logger.Debug("In singleplayer.");
-
-                    LevelLoaded();
-
-                    //In replay mode the scorecontroller does not work so 'RelativeScoreOrImmediateRankDidChangeEvent' will read from the UI.
-                    scoreController.scoreDidChangeEvent += ScoreDidChangeEvent;
+                    if (isLegacyReplay)
+                    {
+                        //ScoreSaber updates the rank, then the UI and then raises scoreDidChangeEvent (only when the combo changed), so both events are needed to not miss a score.
+                        ScoreUIController? scoreUIController = UnityEngine.Object.FindFirstObjectByType<ScoreUIController>(FindObjectsInactive.Include);
+                        if (scoreUIController != null) legacyReplayScoreText = scoreUIController.GetField<TextMeshProUGUI, ScoreUIController>("_scoreText");
+                        relativeScoreAndImmediateRankCounter.relativeScoreOrImmediateRankDidChangeEvent += LegacyReplayScoreDidChange;
+                        scoreController.scoreDidChangeEvent += LegacyReplayScoreDidChange;
+                    }
+                    else scoreController.scoreDidChangeEvent += ScoreDidChangeEvent;
 
                     pauseController.didPauseEvent += LevelPausedEvent;
                     pauseController.didResumeEvent += LevelUnpausedEvent;
@@ -121,19 +123,11 @@ namespace DataPuller.Core
 
         private bool IsLegacyReplay()
         {
-            //Try ang get the legacy ScoreSaber replay class.
-            Type legacyReplayPlayer = AccessTools.TypeByName("ScoreSaber.LegacyReplayPlayer");
-            if (legacyReplayPlayer == null) return false;
-
-            //Check if replay mode is active.
-            PropertyInfo? playbackEnabled = legacyReplayPlayer.GetProperty("playbackEnabled", BindingFlags.Public | BindingFlags.Instance);
-
-            //Check if an instance of the legacy replay player exists.
-            UnityEngine.Object replayPlayer = Resources.FindObjectsOfTypeAll(legacyReplayPlayer).FirstOrDefault();
-
-            //If all of the above objects aren't null, return the value of playbackEnabled, otherwise return false.
-            if (legacyReplayPlayer != null && playbackEnabled != null && replayPlayer != null) return (bool)playbackEnabled.GetValue(replayPlayer);
-            return false;
+            //ScoreSaber only binds its legacy replay player while an old format replay is being played.
+            //Its namespace changed between ScoreSaber versions so only the class name is compared.
+            Assembly? scoreSaber = AppDomain.CurrentDomain.GetAssemblies().FirstOrDefault(assembly => assembly.GetName().Name == "ScoreSaber");
+            if (scoreSaber == null) return false;
+            return AccessTools.GetTypesFromAssembly(scoreSaber).Any(type => type.Name == "LegacyReplayPlayer" && container.HasBinding(type));
         }
 
         //This should be logged as an error as there is currently no reason as to why the script should stop early, unless required objects are not found.
@@ -158,13 +152,14 @@ namespace DataPuller.Core
 
                 multiplayerController.stateChangedEvent -= MultiplayerController_stateChangedEvent;
             }
-            else if (IsLegacyReplay() && relativeScoreAndImmediateRankCounter is not null) //In a legacy replay.
+            else if (scoreController is not null && pauseController is not null && levelEndActions is not null) //Singleplayer, campaign or replay.
             {
-                relativeScoreAndImmediateRankCounter.relativeScoreOrImmediateRankDidChangeEvent -= RelativeScoreOrImmediateRankDidChangeEvent;
-            }
-            else if (scoreController is not null && pauseController is not null && levelEndActions is not null) //Singleplayer/Campaign/New replay.
-            {
-                scoreController.scoreDidChangeEvent -= ScoreDidChangeEvent; //In replay mode this does not fire so 'RelativeScoreOrImmediateRankDidChangeEvent' will read from the UI
+                if (isLegacyReplay)
+                {
+                    relativeScoreAndImmediateRankCounter.relativeScoreOrImmediateRankDidChangeEvent -= LegacyReplayScoreDidChange;
+                    scoreController.scoreDidChangeEvent -= LegacyReplayScoreDidChange;
+                }
+                else scoreController.scoreDidChangeEvent -= ScoreDidChangeEvent;
 
                 pauseController.didPauseEvent -= LevelPausedEvent;
                 pauseController.didResumeEvent -= LevelUnpausedEvent;
@@ -516,11 +511,12 @@ namespace DataPuller.Core
 
         private void LevelFinishedEvent() => MapData.Instance.LevelFinished = true;
 
-        //For legacy replay mode.
-        private void RelativeScoreOrImmediateRankDidChangeEvent()
+        //For legacy replay mode. The game's score comes from re-simulated cuts there, so the values it passes are ignored and the replay's score is read from the UI.
+        private void LegacyReplayScoreDidChange(int score, int scoreWithMultipliers) => LegacyReplayScoreDidChange();
+
+        private void LegacyReplayScoreDidChange()
         {
-            TextMeshProUGUI textMeshProUGUI = scoreUIController!.GetField<TextMeshProUGUI, ScoreUIController>("_scoreText");
-            LiveData.Instance.Score = int.Parse(textMeshProUGUI.text.Replace(" ", ""));
+            if (legacyReplayScoreText is not null && int.TryParse(legacyReplayScoreText.text.Replace(" ", ""), out int replayScore)) LiveData.Instance.Score = replayScore;
             LiveData.Instance.ScoreWithMultipliers = ScoreModel.GetModifiedScoreForGameplayModifiersScoreMultiplier(LiveData.Instance.Score, MapData.Instance.ModifiersMultiplier);
             LiveData.Instance.MaxScoreWithMultipliers = ScoreModel.GetModifiedScoreForGameplayModifiersScoreMultiplier(LiveData.Instance.MaxScore, MapData.Instance.ModifiersMultiplier);
             SetRankAndAccuracy();
