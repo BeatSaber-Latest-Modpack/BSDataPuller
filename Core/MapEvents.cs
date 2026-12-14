@@ -285,9 +285,9 @@ namespace DataPuller.Core
                         if (task.Result != null)
                         {
                             MapData.Instance.BSRKey = task.Result.ID;
-                            BeatSaverSharp.Models.BeatmapVersion? mapDetails = null;
-                            try { mapDetails = task.Result.Versions.First(map => map.Hash.ToLower() == mapHash.ToLower()); }
-                            catch (Exception ex) { Plugin.Logger.Error(ex); }
+                            //BeatSaver doesn't list old versions of a map, so there's no match if the map was updated since it was downloaded.
+                            BeatSaverSharp.Models.BeatmapVersion? mapDetails =
+                                task.Result.Versions.FirstOrDefault(map => string.Equals(map.Hash, mapHash, StringComparison.OrdinalIgnoreCase));
                             MapData.Instance.CoverImage = mapDetails?.CoverURL ?? null;
                         }
                         else
